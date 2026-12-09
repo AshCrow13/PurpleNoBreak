@@ -9,7 +9,13 @@ Extensión independiente (Manifest V3) para **Firefox** que bloquea anuncios en 
 - **Control desde el popup**: interruptor on/off en vivo, toggle del aviso en el reproductor, botón para recargar el reproductor y modo **Logs de depuración** para diagnosticar cambios de Twitch.
 - **Sin telemetría**: no recopila ni envía datos del usuario (`data_collection_permissions: none`).
 
-## Instalación en Firefox (modo desarrollo / temporal)
+## Instalación en Firefox (Desktop 128+)
+
+1. Descarga el archivo `.xpi` firmado desde la [última versión en Releases](https://github.com/AshCrow13/PurpleNoBreak/releases/latest).
+2. Arrástralo a una ventana de Firefox (o ábrelo desde `about:addons` → ícono de engranaje → **Instalar complemento desde archivo...**).
+3. Acepta los permisos para `twitch.tv` y listo: quedará instalada de forma permanente.
+
+### Modo desarrollo (temporal)
 
 1. Abre Firefox y entra a `about:debugging#/runtime/this-firefox`.
 2. Haz clic en **Cargar complemento temporal...** (*Load Temporary Add-on...*).
