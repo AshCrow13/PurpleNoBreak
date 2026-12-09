@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PurpleNoBreak</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <span class="dot" id="statusDot"></span>
+        <div>
+          <h1 class="title">PurpleNoBreak</h1>
+          <span class="version">v0.1.0</span>
+        </div>
+      </div>
+      <span class="status-pill" id="statusPill">Cargando...</span>
+    </header>
+
+    <section class="card">
+      <label class="toggle-row" for="toggleEnabled">
+        <span class="toggle-info">
+          <span class="toggle-label">Protección activa</span>
+          <span class="toggle-desc">Intercepta y reemplaza anuncios HLS</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="toggleEnabled">
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="toggle-row" for="toggleBanner">
+        <span class="toggle-info">
+          <span class="toggle-label">Aviso en el reproductor</span>
+          <span class="toggle-desc">Muestra una etiqueta al bloquear</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="toggleBanner">
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="toggle-row" for="toggleDebug">
+        <span class="toggle-info">
+          <span class="toggle-label">Logs de depuración</span>
+          <span class="toggle-desc">Imprime eventos en la consola F12</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="toggleDebug">
+          <span class="slider"></span>
+        </span>
+      </label>
+    </section>
+
+    <section class="actions">
+      <button type="button" class="btn-reload" id="btnReload">Recargar reproductor</button>
+      <p class="feedback" id="feedbackText"></p>
+    </section>
+
+    <footer class="footer">
+      <span>Motor: vaft (embed &rarr; popout &rarr; autoplay &rarr; pbp)</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
