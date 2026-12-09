@@ -24,19 +24,6 @@ Extensión independiente (Manifest V3) para **Firefox** que bloquea anuncios en 
 
 > **Importante si usabas `TwitchAdSolutions` en uBlock Origin:** puedes seguir usando uBlock Origin para el resto de internet, pero elimina `twitch.tv##+js(twitch-videoad)` de **Mis filtros** y devuelve `userResourcesLocation` a `unset` para que no compitan dos hooks sobre `window.Worker`.
 
-## Guía de mantenimiento (cuando Twitch cambie algo)
-
-Casi todos los parámetros volátiles están centralizados en [`src/config.js`](src/config.js):
-
-- **`adSignifier`**: marcador que Twitch inserta en los `.m3u8` durante anuncios (actualmente `'stitched'`).
-- **`backupPlayerTypes`**: lista en orden de prioridad de tipos de reproductor alternativos (`['embed', 'popout', 'autoplay', 'picture-by-picture-CACHED']`).
-- **`clientId` y `playbackAccessTokenHash`**: credenciales públicas de GraphQL (`gql.twitch.tv/gql`) para pedir tokens de respaldo.
-- **Logs de depuración**: actívalos desde el popup y abre la consola (`F12`) en Twitch para ver mensajes `[PurpleNoBreak]` con el resultado de cada `playerType`.
-
-## Adaptación futura a Chrome / Brave / Edge
-
-El código ya usa Manifest V3, `"world": "MAIN"` y la API `chrome.*`. Para portarla a navegadores Chromium, cambia `"background": { "scripts": ["src/background.js"] }` por `"background": { "service_worker": "src/background.js" }` en `manifest.json` (y quita `browser_specific_settings` si la publicas en Chrome Web Store).
-
 ## Licencia y créditos
 
 - Licencia **MIT** — Copyright (c) 2026 [AshCrow13](https://github.com/AshCrow13) (ver [`LICENSE`](LICENSE)).
