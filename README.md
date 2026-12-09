@@ -18,26 +18,6 @@ Extensión independiente (Manifest V3) para **Firefox** que bloquea anuncios en 
 
 > **Importante si usabas `TwitchAdSolutions` en uBlock Origin:** puedes seguir usando uBlock Origin para el resto de internet, pero elimina `twitch.tv##+js(twitch-videoad)` de **Mis filtros** y devuelve `userResourcesLocation` a `unset` para que no compitan dos hooks sobre `window.Worker`.
 
-## Empaquetar y publicar en Firefox Add-ons (AMO)
-
-Con Node.js instalado puedes validar y generar el `.zip` listo para subir a [addons.mozilla.org/developers](https://addons.mozilla.org/developers/):
-
-```bash
-npm run check   # Verifica sintaxis JS
-npm run lint    # Valida manifest y archivos con web-ext
-npm run build   # Genera el .zip en web-ext-artifacts/
-```
-
-En AMO puedes elegir:
-- **On your own (Unlisted / No listada)**: Mozilla firma automáticamente el `.xpi` en minutos para instalarlo de forma permanente en Firefox o distribuirlo en **GitHub Releases**.
-- **On this site (Listed / Tienda pública)**: pasa por revisión para aparecer en el catálogo oficial de Firefox.
-
-### Texto sugerido para *Notes to Reviewer* en AMO
-
-El validador automático marcará una advertencia por `eval(workerString)` en `src/main-world.js`. Puedes incluir esta nota para el revisor:
-
-> `src/main-world.js` wraps Twitch's own HLS `Blob` Web Worker (`*.twitch.tv`) to intercept `.m3u8` playlist fetches and strip/replace server-side ad segments. `eval(workerString)` only executes the original Twitch worker script fetched from the page's own `blob:` URL inside the wrapped Worker scope; no external or remote code is loaded or executed.
-
 ## Guía de mantenimiento (cuando Twitch cambie algo)
 
 Casi todos los parámetros volátiles están centralizados en [`src/config.js`](src/config.js):
