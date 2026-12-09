@@ -65,10 +65,52 @@
     scope.Enabled = c.enabled !== undefined ? Boolean(c.enabled) : true;
     scope.ShowBanner = c.showBanner !== undefined ? Boolean(c.showBanner) : true;
     scope.DebugLogs = Boolean(c.debugLogs);
+    scope.Allowlist = Array.isArray(c.allowlist) ? c.allowlist.map((ch) => String(ch).toLowerCase()) : [];
+    scope.Language = resolveLanguage(c.language);
+  }
+
+  function resolveLanguage(lang) {
+    if (lang === 'es' || lang === 'en') return lang;
+    const navLang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language.toLowerCase() : 'es';
+    return navLang.startsWith('es') ? 'es' : 'en';
+  }
+
+  function isChannelAllowed(channelName) {
+    if (!channelName || !Array.isArray(self.Allowlist) || self.Allowlist.length === 0) {
+      return false;
+    }
+    return self.Allowlist.includes(String(channelName).toLowerCase());
+  }
+
+  const RESERVED_TWITCH_PATHS = new Set([
+    'directory', 'downloads', 'jobs', 'p', 'payments', 'products', 'search',
+    'settings', 'subscriptions', 'team', 'turbo', 'u', 'videos', 'wallet',
+    'inventory', 'drops', 'friends', 'messages', 'following', 'schedule',
+    'about', 'clips'
+  ]);
+
+  function getCurrentChannel() {
+    try {
+      const segments = window.location.pathname.split('/').filter(Boolean);
+      if (segments.length === 0) return null;
+      let candidate = null;
+      if ((segments[0] === 'popout' || segments[0] === 'moderator') && segments[1]) {
+        candidate = segments[1];
+      } else if (!RESERVED_TWITCH_PATHS.has(segments[0].toLowerCase())) {
+        candidate = segments[0];
+      }
+      if (candidate && /^[a-z0-9_]{1,25}$/i.test(candidate)) {
+        return candidate.toLowerCase();
+      }
+    } catch {}
+    return null;
   }
 
   let isActivelyStrippingAds = false;
   let localStorageHookFailed = false;
+  let adsBlockedCount = 0;
+  let wasShowingAd = false;
+  let lastReportedChannel = null;
   let lastStatusSnapshot = {
     hasAds: false,
     isMidroll: false,
@@ -82,7 +124,7 @@
   const workerStringAllow = [];
   const workerStringReinsert = ['isVariantA', 'besuper/', '${patch_url}'];
 
-  function emitStatusUpdate(status) {
+  function emitStatusUpdate(status, adBlockIncrement = false) {
     lastStatusSnapshot = {
       hasAds: Boolean(status.hasAds),
       isMidroll: Boolean(status.isMidroll),
@@ -90,14 +132,21 @@
       numStrippedAdSegments: status.numStrippedAdSegments || 0,
       activeBackupPlayerType: status.activeBackupPlayerType || null
     };
+    const channel = getCurrentChannel();
+    lastReportedChannel = channel;
+    const isChannelAllowlisted = isChannelAllowed(channel);
     window.postMessage({
       source: 'pnb-main',
       type: 'PNB_STATUS_UPDATE',
       payload: {
         ...lastStatusSnapshot,
-        enabled: Boolean(window.Enabled)
+        enabled: Boolean(window.Enabled),
+        channel,
+        isChannelAllowlisted,
+        adsBlockedCount,
+        adBlockIncrement: Boolean(adBlockIncrement)
       }
-    }, '*');
+    }, window.location.origin);
   }
 
   function getCleanWorker(worker) {
@@ -174,7 +223,8 @@
       isAdStrippingEnabled: window.IsAdStrippingEnabled,
       enabled: window.Enabled,
       showBanner: window.ShowBanner,
-      debugLogs: window.DebugLogs
+      debugLogs: window.DebugLogs,
+      allowlist: window.Allowlist
     };
   }
 
@@ -195,6 +245,8 @@
         const newBlobStr = `
           const pendingFetchRequests = new Map();
           ${debugLog.toString()}
+          ${resolveLanguage.toString()}
+          ${isChannelAllowed.toString()}
           ${stripAdSegments.toString()}
           ${getStreamUrlForResolution.toString()}
           ${processM3U8.toString()}
@@ -206,13 +258,13 @@
           ${getWasmWorkerJs.toString()}
           ${getServerTimeFromM3u8.toString()}
           ${replaceServerTimeInM3u8.toString()}
-          const workerString = getWasmWorkerJs('${twitchBlobUrl.replaceAll("'", "%27")}');
+          const workerString = getWasmWorkerJs(${JSON.stringify(String(twitchBlobUrl))});
           declareOptions(self, ${workerCfgJson});
-          GQLDeviceID = ${GQLDeviceID ? "'" + GQLDeviceID + "'" : null};
-          AuthorizationHeader = ${AuthorizationHeader ? "'" + AuthorizationHeader + "'" : undefined};
-          ClientIntegrityHeader = ${ClientIntegrityHeader ? "'" + ClientIntegrityHeader + "'" : null};
-          ClientVersion = ${ClientVersion ? "'" + ClientVersion + "'" : null};
-          ClientSession = ${ClientSession ? "'" + ClientSession + "'" : null};
+          GQLDeviceID = ${JSON.stringify(GQLDeviceID || null)};
+          AuthorizationHeader = ${AuthorizationHeader === undefined ? 'undefined' : JSON.stringify(AuthorizationHeader)};
+          ClientIntegrityHeader = ${JSON.stringify(ClientIntegrityHeader || null)};
+          ClientVersion = ${JSON.stringify(ClientVersion || null)};
+          ClientSession = ${JSON.stringify(ClientSession || null)};
           self.addEventListener('message', function(e) {
             if (e.data.key == 'UpdateClientVersion') {
               ClientVersion = e.data.value;
@@ -231,6 +283,7 @@
               if (typeof s.enabled === 'boolean') self.Enabled = s.enabled;
               if (typeof s.showBanner === 'boolean') self.ShowBanner = s.showBanner;
               if (typeof s.debugLogs === 'boolean') self.DebugLogs = s.debugLogs;
+              if (Array.isArray(s.allowlist)) self.Allowlist = s.allowlist.map((ch) => String(ch).toLowerCase());
               debugLog('Worker settings updated:', s);
             } else if (e.data.key == 'FetchResponse') {
               const responseData = e.data.value;
@@ -345,8 +398,11 @@
             send();
           });
         } else if (url.includes('/channel/hls/') && !url.includes('picture-by-picture')) {
-          V2API = url.includes('/api/v2/');
           const channelName = (new URL(url)).pathname.match(/([^\/]+)(?=\.\w+$)/)[0];
+          if (isChannelAllowed(channelName)) {
+            return realFetch.apply(this, arguments);
+          }
+          V2API = url.includes('/api/v2/');
           if (ForceAccessTokenPlayerType) {
             const tempUrl = new URL(url);
             tempUrl.searchParams.delete('parent_domains');
@@ -538,7 +594,7 @@
       return textStr;
     }
     const streamInfo = StreamInfosByUrl[url];
-    if (!streamInfo) {
+    if (!streamInfo || isChannelAllowed(streamInfo.ChannelName)) {
       return textStr;
     }
     if (HasTriggeredPlayerReload) {
@@ -878,12 +934,23 @@
       updateAdblockBanner({ hasAds: false });
     }
     playerBufferState.isLive = isLive;
+    const currentChannel = getCurrentChannel();
+    if (currentChannel !== lastReportedChannel) {
+      lastReportedChannel = currentChannel;
+      emitStatusUpdate(lastStatusSnapshot);
+    }
     setTimeout(monitorPlayerBuffering, PlayerBufferingDelay);
   }
 
   function updateAdblockBanner(data) {
     isActivelyStrippingAds = Boolean(data.isStrippingAdSegments);
-    emitStatusUpdate(data);
+    const hasAds = Boolean(data.hasAds);
+    const incremented = !wasShowingAd && hasAds;
+    if (incremented) {
+      adsBlockedCount++;
+    }
+    wasShowingAd = hasAds;
+    emitStatusUpdate(data, incremented);
 
     const playerRootDiv = document.querySelector('.video-player');
     if (playerRootDiv != null) {
@@ -891,18 +958,49 @@
       if (adBlockDiv == null) {
         adBlockDiv = document.createElement('div');
         adBlockDiv.className = 'pnb-adblock-overlay';
-        adBlockDiv.innerHTML =
-          '<div class="pnb-adblock-notice" style="color: #fff; background: rgba(24, 24, 27, 0.85); border-left: 3px solid #9146FF; border-radius: 4px; font-family: Inter, system-ui, sans-serif; font-size: 12px; position: absolute; top: 10px; left: 10px; padding: 5px 9px; z-index: 9999; pointer-events: none;"><p style="margin: 0;"></p></div>';
         adBlockDiv.style.display = 'none';
-        adBlockDiv.P = adBlockDiv.querySelector('p');
+
+        const noticeDiv = document.createElement('div');
+        noticeDiv.className = 'pnb-adblock-notice';
+        Object.assign(noticeDiv.style, {
+          color: '#fff',
+          background: 'rgba(24, 24, 27, 0.85)',
+          borderLeft: '3px solid #9146FF',
+          borderRadius: '4px',
+          fontFamily: 'Inter, system-ui, sans-serif',
+          fontSize: '12px',
+          position: 'absolute',
+          top: '10px',
+          left: '10px',
+          padding: '5px 9px',
+          zIndex: '9999',
+          pointerEvents: 'none'
+        });
+
+        const p = document.createElement('p');
+        p.style.margin = '0';
+        noticeDiv.appendChild(p);
+        adBlockDiv.appendChild(noticeDiv);
+        adBlockDiv.P = p;
         playerRootDiv.appendChild(adBlockDiv);
       }
       if (adBlockDiv != null) {
-        const label = 'PurpleNoBreak: Bloqueando anuncio'
-          + (data.isMidroll ? ' (midroll)' : '')
-          + (data.isStrippingAdSegments ? ' (filtrando segmentos)' : '');
+        const isEn = window.Language === 'en';
+        const label = isEn
+          ? 'PurpleNoBreak: Blocking ad'
+            + (data.isMidroll ? ' (midroll)' : '')
+            + (data.isStrippingAdSegments ? ' (stripping segments)' : '')
+          : 'PurpleNoBreak: Bloqueando anuncio'
+            + (data.isMidroll ? ' (midroll)' : '')
+            + (data.isStrippingAdSegments ? ' (filtrando segmentos)' : '');
         adBlockDiv.P.textContent = label;
-        const shouldShow = Boolean(window.Enabled && window.ShowBanner && data.hasAds && playerBufferState.isLive);
+        const shouldShow = Boolean(
+          window.Enabled
+          && window.ShowBanner
+          && hasAds
+          && playerBufferState.isLive
+          && !isChannelAllowed(getCurrentChannel())
+        );
         adBlockDiv.style.display = shouldShow ? 'block' : 'none';
       }
     }
@@ -1071,7 +1169,7 @@
           postTwitchWorkerMessage('UpdateAuthorizationHeader', AuthorizationHeader = init.headers['Authorization']);
         }
 
-        if (window.Enabled) {
+        if (window.Enabled && !isChannelAllowed(getCurrentChannel())) {
           if (typeof init.body === 'string' && init.body.includes('PlaybackAccessToken') && init.body.includes('picture-by-picture')) {
             init.body = '';
           }
@@ -1187,7 +1285,7 @@
 
   // Comunicación con bridge.js (ISOLATED world)
   window.addEventListener('message', (event) => {
-    if (event.source !== window || !event.data || event.data.source !== 'pnb-bridge') {
+    if (event.source !== window || event.origin !== window.location.origin || !event.data || event.data.source !== 'pnb-bridge') {
       return;
     }
     const { type, payload } = event.data;
@@ -1195,17 +1293,31 @@
       if (typeof payload.enabled === 'boolean') window.Enabled = payload.enabled;
       if (typeof payload.showBanner === 'boolean') window.ShowBanner = payload.showBanner;
       if (typeof payload.debugLogs === 'boolean') window.DebugLogs = payload.debugLogs;
+      if (Array.isArray(payload.allowlist)) {
+        window.Allowlist = payload.allowlist.map((ch) => String(ch).toLowerCase());
+      }
+      if (typeof payload.language === 'string') {
+        window.Language = resolveLanguage(payload.language);
+      }
       postTwitchWorkerMessage('UpdateSettings', {
         enabled: window.Enabled,
         showBanner: window.ShowBanner,
-        debugLogs: window.DebugLogs
+        debugLogs: window.DebugLogs,
+        allowlist: window.Allowlist
       });
-      if (!window.Enabled) {
+      if (!window.Enabled || isChannelAllowed(getCurrentChannel())) {
         updateAdblockBanner({ hasAds: false, isMidroll: false, isStrippingAdSegments: false, numStrippedAdSegments: 0 });
+      } else if (lastStatusSnapshot.hasAds) {
+        updateAdblockBanner(lastStatusSnapshot);
       } else {
         emitStatusUpdate(lastStatusSnapshot);
       }
-      debugLog('Ajustes aplicados:', { enabled: window.Enabled, showBanner: window.ShowBanner, debugLogs: window.DebugLogs });
+      debugLog('Ajustes aplicados:', {
+        enabled: window.Enabled,
+        showBanner: window.ShowBanner,
+        debugLogs: window.DebugLogs,
+        allowlist: window.Allowlist
+      });
     } else if (type === 'PNB_RELOAD_PLAYER') {
       doTwitchPlayerTask(false, true);
     } else if (type === 'PNB_GET_STATUS') {

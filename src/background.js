@@ -9,7 +9,10 @@
   const DEFAULT_SETTINGS = {
     enabled: true,
     showBanner: true,
-    debugLogs: false
+    debugLogs: false,
+    allowlist: [],
+    totalAdsBlocked: 0,
+    language: 'auto'
   };
 
   function getTabStorage() {
@@ -23,7 +26,7 @@
   async function updateBadge(tabId, status) {
     if (typeof tabId !== 'number') return;
     try {
-      if (status && status.enabled === false) {
+      if (status && (status.enabled === false || status.isChannelAllowlisted)) {
         await api.action.setBadgeText({ text: 'OFF', tabId });
         await api.action.setBadgeBackgroundColor({ color: '#666666', tabId });
       } else if (status && status.hasAds) {
@@ -63,6 +66,10 @@
           const store = getTabStorage();
           await store.set({ [tabKey(tabId)]: message.status });
           await updateBadge(tabId, message.status);
+        }
+        if (message.status?.adBlockIncrement) {
+          const { totalAdsBlocked } = await api.storage.local.get({ totalAdsBlocked: 0 });
+          await api.storage.local.set({ totalAdsBlocked: (Number(totalAdsBlocked) || 0) + 1 });
         }
         sendResponse({ ok: true });
       } else if (message.type === 'GET_TAB_STATUS') {

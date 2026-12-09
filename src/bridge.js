@@ -10,15 +10,25 @@
   const DEFAULT_SETTINGS = {
     enabled: true,
     showBanner: true,
-    debugLogs: false
+    debugLogs: false,
+    allowlist: [],
+    language: 'auto'
   };
+
+  function normalizeLanguage(lang) {
+    return (lang === 'es' || lang === 'en') ? lang : 'auto';
+  }
+
+  function normalizeAllowlist(list) {
+    return Array.isArray(list) ? list.map((ch) => String(ch).toLowerCase()) : [];
+  }
 
   function postToMain(type, payload) {
     window.postMessage({
       source: 'pnb-bridge',
       type,
       payload
-    }, '*');
+    }, window.location.origin);
   }
 
   async function syncSettingsToMain() {
@@ -27,7 +37,9 @@
       postToMain('PNB_SET_SETTINGS', {
         enabled: Boolean(stored.enabled),
         showBanner: Boolean(stored.showBanner),
-        debugLogs: Boolean(stored.debugLogs)
+        debugLogs: Boolean(stored.debugLogs),
+        allowlist: normalizeAllowlist(stored.allowlist),
+        language: normalizeLanguage(stored.language)
       });
     } catch {
       postToMain('PNB_SET_SETTINGS', DEFAULT_SETTINGS);
@@ -40,13 +52,15 @@
     if (changes.enabled) updated.enabled = Boolean(changes.enabled.newValue);
     if (changes.showBanner) updated.showBanner = Boolean(changes.showBanner.newValue);
     if (changes.debugLogs) updated.debugLogs = Boolean(changes.debugLogs.newValue);
+    if (changes.allowlist) updated.allowlist = normalizeAllowlist(changes.allowlist.newValue);
+    if (changes.language) updated.language = normalizeLanguage(changes.language.newValue);
     if (Object.keys(updated).length > 0) {
       postToMain('PNB_SET_SETTINGS', updated);
     }
   });
 
   window.addEventListener('message', (event) => {
-    if (event.source !== window || !event.data || event.data.source !== 'pnb-main') {
+    if (event.source !== window || event.origin !== window.location.origin || !event.data || event.data.source !== 'pnb-main') {
       return;
     }
     if (event.data.type === 'PNB_STATUS_UPDATE') {

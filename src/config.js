@@ -28,7 +28,8 @@
       'picture-by-picture-CACHED'  // Calidad 360p cacheada (último respaldo)
     ],
     fallbackPlayerType: 'embed',
-    forceAccessTokenPlayerType: 'popout',
+    // Vacío para abrir con el reproductor nativo (evita Error #4000 en Firefox); al detectar anuncio cambia al respaldo
+    forceAccessTokenPlayerType: '',
 
     // --- Estrategia de reproducción y recarga ---
     // Elimina segmentos de anuncio si no se consigue un stream limpio
@@ -52,6 +53,8 @@
     // --- Preferencias por defecto del usuario (sobrescritas por storage.local) ---
     enabled: true,
     showBanner: true,
-    debugLogs: false
+    debugLogs: false,
+    allowlist: [],
+    language: 'auto'
   };
 })();

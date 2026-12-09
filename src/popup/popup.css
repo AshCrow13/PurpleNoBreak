@@ -55,6 +55,11 @@ body {
   background-color: #ef4444;
 }
 
+.dot.allowlisted {
+  background-color: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+}
+
 .title {
   font-size: 15px;
   font-weight: 700;
@@ -95,6 +100,43 @@ body {
   background-color: rgba(239, 68, 68, 0.12);
 }
 
+.status-pill.allowlisted {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+  background-color: rgba(245, 158, 11, 0.12);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stat-box {
+  background-color: #18181b;
+  border: 1px solid #26262c;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: #adadb8;
+}
+
+.stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: #efeff1;
+}
+
 .card {
   background-color: #18181b;
   border: 1px solid #26262c;
@@ -111,11 +153,44 @@ body {
   gap: 10px;
   padding: 9px 0;
   cursor: pointer;
-  border-bottom: 1px solid #26262c;
 }
 
-.toggle-row:last-child {
-  border-bottom: none;
+.toggle-row + .toggle-row:not([hidden]) {
+  border-top: 1px solid #26262c;
+}
+
+.lang-row {
+  cursor: default;
+}
+
+.lang-switch {
+  display: inline-flex;
+  background-color: #26262c;
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: #adadb8;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-btn:hover {
+  color: #efeff1;
+}
+
+.lang-btn.active {
+  background-color: #9146ff;
+  color: #ffffff;
 }
 
 .toggle-info {
@@ -217,4 +292,24 @@ body {
   font-size: 11px;
   color: #71717a;
   padding-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.footer-links {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer-links a {
+  color: #adadb8;
+  text-decoration: none;
+}
+
+.footer-links a:hover {
+  color: #c4b5fd;
+  text-decoration: underline;
 }
