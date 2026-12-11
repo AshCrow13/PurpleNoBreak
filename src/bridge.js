@@ -96,10 +96,12 @@
           finish(status);
         }
       }
-      api.runtime.sendMessage({
-        type: 'TAB_STATUS_UPDATE',
-        status
-      }).catch(() => {});
+      try {
+        Promise.resolve(api.runtime.sendMessage({
+          type: 'TAB_STATUS_UPDATE',
+          status
+        })).catch(() => {});
+      } catch {}
     }
   });
 

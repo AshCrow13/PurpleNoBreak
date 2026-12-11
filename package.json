@@ -1,6 +1,6 @@
 {
   "name": "purplenobreak",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Bloqueador independiente de anuncios en streams de Twitch mediante intercepción HLS.",
   "private": true,
   "license": "MIT",
@@ -10,8 +10,10 @@
     "url": "https://github.com/AshCrow13/PurpleNoBreak.git"
   },
   "scripts": {
-    "check": "node --check src/shared.js && node --check src/config.js && node --check src/main-world.js && node --check src/bridge.js && node --check src/background.js && node --check src/popup/popup.js",
-    "lint": "npx --yes web-ext lint --ignore-files package.json package-lock.json README.md README.en.md PUBLISHING.md LICENSE .gitignore docs",
-    "build": "npx --yes web-ext build --overwrite-dest --ignore-files package.json package-lock.json README.md README.en.md PUBLISHING.md LICENSE .gitignore docs"
+    "check": "node --check src/shared.js && node --check src/config.js && node --check src/main-world.js && node --check src/bridge.js && node --check src/background.js && node --check src/service-worker.js && node --check src/popup/popup.js && node --check scripts/build.js",
+    "lint": "node scripts/build.js --target firefox && npx --yes web-ext lint --source-dir dist/firefox",
+    "build:firefox": "node scripts/build.js --target firefox",
+    "build:chrome": "node scripts/build.js --target chrome",
+    "build": "node scripts/build.js --target all"
   }
 }

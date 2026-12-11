@@ -326,9 +326,10 @@
     applyLanguage(settings.language);
   }
 
-  btnGrantPermission.addEventListener('click', () => {
+  btnGrantPermission.addEventListener('click', async () => {
     if (!api.permissions?.request) return;
-    api.permissions.request({ origins: TWITCH_ORIGINS }).then(async (granted) => {
+    try {
+      const granted = await api.permissions.request({ origins: TWITCH_ORIGINS });
       if (granted) {
         hasHostPermission = true;
         await refreshTabState();
@@ -337,9 +338,9 @@
       } else {
         showFeedback(t().feedbackPermissionDenied);
       }
-    }).catch(() => {
+    } catch {
       showFeedback(t().feedbackPermissionDenied);
-    });
+    }
   });
 
   toggleEnabled.addEventListener('change', async () => {
