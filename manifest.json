@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PurpleNoBreak",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Bloqueador independiente de anuncios en streams de Twitch mediante intercepción HLS.",
   "homepage_url": "https://github.com/AshCrow13/PurpleNoBreak",
   "browser_specific_settings": {
@@ -37,6 +37,7 @@
   },
   "background": {
     "scripts": [
+      "src/shared.js",
       "src/background.js"
     ]
   },
@@ -46,6 +47,7 @@
         "*://*.twitch.tv/*"
       ],
       "js": [
+        "src/shared.js",
         "src/config.js",
         "src/main-world.js"
       ],
@@ -57,6 +59,7 @@
         "*://*.twitch.tv/*"
       ],
       "js": [
+        "src/shared.js",
         "src/bridge.js"
       ],
       "run_at": "document_start",

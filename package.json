@@ -1,6 +1,6 @@
 {
   "name": "purplenobreak",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Bloqueador independiente de anuncios en streams de Twitch mediante intercepción HLS.",
   "private": true,
   "license": "MIT",
@@ -10,7 +10,7 @@
     "url": "https://github.com/AshCrow13/PurpleNoBreak.git"
   },
   "scripts": {
-    "check": "node --check src/config.js && node --check src/main-world.js && node --check src/bridge.js && node --check src/background.js && node --check src/popup/popup.js",
+    "check": "node --check src/shared.js && node --check src/config.js && node --check src/main-world.js && node --check src/bridge.js && node --check src/background.js && node --check src/popup/popup.js",
     "lint": "npx --yes web-ext lint --ignore-files package.json package-lock.json README.md README.en.md PUBLISHING.md LICENSE .gitignore docs",
     "build": "npx --yes web-ext build --overwrite-dest --ignore-files package.json package-lock.json README.md README.en.md PUBLISHING.md LICENSE .gitignore docs"
   }

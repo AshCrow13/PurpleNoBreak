@@ -7,21 +7,30 @@
   'use strict';
 
   const api = globalThis.browser ?? globalThis.chrome;
-  const DEFAULT_SETTINGS = {
-    enabled: true,
-    showBanner: true,
-    debugLogs: false,
-    allowlist: [],
-    language: 'auto'
-  };
+  const shared = globalThis.PNB_SHARED || {};
 
-  function normalizeLanguage(lang) {
-    return (lang === 'es' || lang === 'en') ? lang : 'auto';
+  function getDefaultSettings() {
+    if (typeof shared.createContentDefaultSettings === 'function') {
+      return shared.createContentDefaultSettings();
+    }
+    return {
+      enabled: true,
+      showBanner: true,
+      debugLogs: false,
+      allowlist: [],
+      language: 'auto'
+    };
   }
 
-  function normalizeAllowlist(list) {
-    return Array.isArray(list) ? list.map((ch) => String(ch).toLowerCase()) : [];
-  }
+  const normalizeLanguage = typeof shared.normalizeLanguage === 'function'
+    ? shared.normalizeLanguage
+    : (lang) => ((lang === 'es' || lang === 'en') ? lang : 'auto');
+
+  const normalizeAllowlist = typeof shared.normalizeAllowlist === 'function'
+    ? shared.normalizeAllowlist
+    : (list) => (Array.isArray(list) ? list.map((ch) => String(ch).toLowerCase()) : []);
+
+  const pendingStatusResolvers = new Set();
 
   function postToMain(type, payload) {
     window.postMessage({
@@ -31,9 +40,26 @@
     }, window.location.origin);
   }
 
+  function requestStatusFromMain(timeoutMs = 350) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (status) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        pendingStatusResolvers.delete(finish);
+        resolve(status);
+      };
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      pendingStatusResolvers.add(finish);
+      postToMain('PNB_GET_STATUS');
+    });
+  }
+
   async function syncSettingsToMain() {
+    const defaults = getDefaultSettings();
     try {
-      const stored = await api.storage.local.get(DEFAULT_SETTINGS);
+      const stored = await api.storage.local.get(defaults);
       postToMain('PNB_SET_SETTINGS', {
         enabled: Boolean(stored.enabled),
         showBanner: Boolean(stored.showBanner),
@@ -42,7 +68,7 @@
         language: normalizeLanguage(stored.language)
       });
     } catch {
-      postToMain('PNB_SET_SETTINGS', DEFAULT_SETTINGS);
+      postToMain('PNB_SET_SETTINGS', defaults);
     }
   }
 
@@ -64,26 +90,36 @@
       return;
     }
     if (event.data.type === 'PNB_STATUS_UPDATE') {
+      const status = event.data.payload;
+      if (pendingStatusResolvers.size > 0) {
+        for (const finish of Array.from(pendingStatusResolvers)) {
+          finish(status);
+        }
+      }
       api.runtime.sendMessage({
         type: 'TAB_STATUS_UPDATE',
-        status: event.data.payload
+        status
       }).catch(() => {});
     }
   });
 
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
-      if (!message || !message.type) {
-        sendResponse({ ok: false });
-        return;
-      }
-      if (message.type === 'RELOAD_PLAYER') {
-        postToMain('PNB_RELOAD_PLAYER');
-        sendResponse({ ok: true });
-      } else if (message.type === 'REQUEST_STATUS') {
-        postToMain('PNB_GET_STATUS');
-        sendResponse({ ok: true });
-      } else {
+      try {
+        if (!message || !message.type) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (message.type === 'RELOAD_PLAYER') {
+          postToMain('PNB_RELOAD_PLAYER');
+          sendResponse({ ok: true });
+        } else if (message.type === 'REQUEST_STATUS') {
+          const status = await requestStatusFromMain();
+          sendResponse({ ok: true, status });
+        } else {
+          sendResponse({ ok: false });
+        }
+      } catch {
         sendResponse({ ok: false });
       }
     })();

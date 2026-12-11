@@ -7,6 +7,14 @@
 (function () {
   'use strict';
 
+  const contentDefaults = globalThis.PNB_SHARED?.createContentDefaultSettings?.() || {
+    enabled: true,
+    showBanner: true,
+    debugLogs: false,
+    allowlist: [],
+    language: 'auto'
+  };
+
   window.PURPLE_NOBREAK_CONFIG = {
     // Versión interna de compatibilidad con scriptlets tipo vaft
     version: 24,
@@ -51,10 +59,6 @@
     playerBufferingPrerollCheckOffset: 5,
 
     // --- Preferencias por defecto del usuario (sobrescritas por storage.local) ---
-    enabled: true,
-    showBanner: true,
-    debugLogs: false,
-    allowlist: [],
-    language: 'auto'
+    ...contentDefaults
   };
 })();

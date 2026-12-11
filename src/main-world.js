@@ -6,34 +6,51 @@
 (function () {
   'use strict';
 
-  if (/(^|\.)twitch\.tv$/.test(document.location.hostname) === false) {
+  const shared = window.PNB_SHARED || {};
+  const cfg = window.PURPLE_NOBREAK_CONFIG || {};
+  try { delete window.PNB_SHARED; } catch {}
+  try { delete window.PURPLE_NOBREAK_CONFIG; } catch {}
+
+  const isTwitchHostname = typeof shared.isTwitchHostname === 'function'
+    ? shared.isTwitchHostname
+    : (hostname) => /(^|\.)twitch\.tv$/.test(String(hostname || ''));
+
+  if (!isTwitchHostname(document.location.hostname)) {
     return;
   }
 
-  const cfg = window.PURPLE_NOBREAK_CONFIG || {};
   const ourVersion = cfg.version || 24;
 
   if (typeof window.twitchAdSolutionsVersion !== 'undefined' && window.twitchAdSolutionsVersion >= ourVersion) {
     console.log('[PurpleNoBreak] Se detectó otro bloqueador activo (v' + window.twitchAdSolutionsVersion + '). Omitiendo inicialización.');
-    window.twitchAdSolutionsVersion = ourVersion;
     return;
   }
   window.twitchAdSolutionsVersion = ourVersion;
 
+  const opts = {};
+
+  function mainDebugLog() {
+    if (opts.DebugLogs) {
+      console.log.apply(console, ['[PurpleNoBreak]'].concat(Array.prototype.slice.call(arguments)));
+    }
+  }
+
+  // Serializada dentro del Web Worker (debe leer self.DebugLogs)
   function debugLog() {
     if (self.DebugLogs) {
       console.log.apply(console, ['[PurpleNoBreak]'].concat(Array.prototype.slice.call(arguments)));
     }
   }
 
+  // Serializada dentro del Web Worker (debe mantenerse pura y sin referencias externas)
   function declareOptions(scope, initialCfg) {
     const c = initialCfg || {};
     scope.AdSignifier = c.adSignifier || 'stitched';
     scope.ClientID = c.clientId || 'kimne78kx3ncx6brgo4mv6wki5h1ko';
     scope.PlaybackAccessTokenHash = c.playbackAccessTokenHash || 'ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9';
     scope.BackupPlayerTypes = Array.isArray(c.backupPlayerTypes) ? c.backupPlayerTypes.slice() : ['embed', 'popout', 'autoplay', 'picture-by-picture-CACHED'];
-    scope.FallbackPlayerType = c.fallbackPlayerType || 'embed';
-    scope.ForceAccessTokenPlayerType = c.forceAccessTokenPlayerType || 'popout';
+    scope.FallbackPlayerType = c.fallbackPlayerType ?? 'embed';
+    scope.ForceAccessTokenPlayerType = c.forceAccessTokenPlayerType ?? 'popout';
     scope.SkipPlayerReloadOnHevc = Boolean(c.skipPlayerReloadOnHevc);
     scope.AlwaysReloadPlayerOnAd = Boolean(c.alwaysReloadPlayerOnAd);
     scope.ReloadPlayerAfterAd = c.reloadPlayerAfterAd !== undefined ? Boolean(c.reloadPlayerAfterAd) : true;
@@ -66,15 +83,30 @@
     scope.ShowBanner = c.showBanner !== undefined ? Boolean(c.showBanner) : true;
     scope.DebugLogs = Boolean(c.debugLogs);
     scope.Allowlist = Array.isArray(c.allowlist) ? c.allowlist.map((ch) => String(ch).toLowerCase()) : [];
-    scope.Language = resolveLanguage(c.language);
   }
 
-  function resolveLanguage(lang) {
-    if (lang === 'es' || lang === 'en') return lang;
-    const navLang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language.toLowerCase() : 'es';
-    return navLang.startsWith('es') ? 'es' : 'en';
+  const normalizeAllowlist = typeof shared.normalizeAllowlist === 'function'
+    ? shared.normalizeAllowlist
+    : (list) => (Array.isArray(list) ? list.map((ch) => String(ch).toLowerCase()) : []);
+
+  const resolveLanguage = typeof shared.resolveLanguage === 'function'
+    ? shared.resolveLanguage
+    : (lang) => {
+        if (lang === 'es' || lang === 'en') return lang;
+        const navLang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language.toLowerCase() : 'es';
+        return navLang.startsWith('es') ? 'es' : 'en';
+      };
+
+  let currentLanguage = resolveLanguage(cfg.language);
+
+  function isMainChannelAllowed(channelName) {
+    if (!channelName || !Array.isArray(opts.Allowlist) || opts.Allowlist.length === 0) {
+      return false;
+    }
+    return opts.Allowlist.includes(String(channelName).toLowerCase());
   }
 
+  // Serializada dentro del Web Worker (debe leer self.Allowlist)
   function isChannelAllowed(channelName) {
     if (!channelName || !Array.isArray(self.Allowlist) || self.Allowlist.length === 0) {
       return false;
@@ -82,28 +114,35 @@
     return self.Allowlist.includes(String(channelName).toLowerCase());
   }
 
-  const RESERVED_TWITCH_PATHS = new Set([
-    'directory', 'downloads', 'jobs', 'p', 'payments', 'products', 'search',
-    'settings', 'subscriptions', 'team', 'turbo', 'u', 'videos', 'wallet',
-    'inventory', 'drops', 'friends', 'messages', 'following', 'schedule',
-    'about', 'clips'
-  ]);
+  const extractChannelFromUrl = typeof shared.extractChannelFromUrl === 'function'
+    ? shared.extractChannelFromUrl
+    : (urlStr) => {
+        const reserved = new Set([
+          'directory', 'downloads', 'jobs', 'p', 'payments', 'products', 'search',
+          'settings', 'subscriptions', 'team', 'turbo', 'u', 'videos', 'wallet',
+          'inventory', 'drops', 'friends', 'messages', 'following', 'schedule',
+          'about', 'clips'
+        ]);
+        try {
+          const url = new URL(urlStr || '');
+          if (!isTwitchHostname(url.hostname)) return null;
+          const segments = url.pathname.split('/').filter(Boolean);
+          if (segments.length === 0) return null;
+          let candidate = null;
+          if ((segments[0] === 'popout' || segments[0] === 'moderator') && segments[1]) {
+            candidate = segments[1];
+          } else if (!reserved.has(segments[0].toLowerCase())) {
+            candidate = segments[0];
+          }
+          if (candidate && /^[a-z0-9_]{1,25}$/i.test(candidate)) {
+            return candidate.toLowerCase();
+          }
+        } catch {}
+        return null;
+      };
 
   function getCurrentChannel() {
-    try {
-      const segments = window.location.pathname.split('/').filter(Boolean);
-      if (segments.length === 0) return null;
-      let candidate = null;
-      if ((segments[0] === 'popout' || segments[0] === 'moderator') && segments[1]) {
-        candidate = segments[1];
-      } else if (!RESERVED_TWITCH_PATHS.has(segments[0].toLowerCase())) {
-        candidate = segments[0];
-      }
-      if (candidate && /^[a-z0-9_]{1,25}$/i.test(candidate)) {
-        return candidate.toLowerCase();
-      }
-    } catch {}
-    return null;
+    return extractChannelFromUrl(window.location.href);
   }
 
   let isActivelyStrippingAds = false;
@@ -120,6 +159,7 @@
   };
 
   const twitchWorkers = [];
+  const workerBlobUrls = new WeakMap();
   const workerStringConflicts = ['twitch', 'isVariantA'];
   const workerStringAllow = [];
   const workerStringReinsert = ['isVariantA', 'besuper/', '${patch_url}'];
@@ -134,13 +174,13 @@
     };
     const channel = getCurrentChannel();
     lastReportedChannel = channel;
-    const isChannelAllowlisted = isChannelAllowed(channel);
+    const isChannelAllowlisted = isMainChannelAllowed(channel);
     window.postMessage({
       source: 'pnb-main',
       type: 'PNB_STATUS_UPDATE',
       payload: {
         ...lastStatusSnapshot,
-        enabled: Boolean(window.Enabled),
+        enabled: Boolean(opts.Enabled),
         channel,
         isChannelAllowlisted,
         adsBlockedCount,
@@ -201,30 +241,30 @@
 
   function buildWorkerConfigSnapshot() {
     return {
-      adSignifier: window.AdSignifier,
-      clientId: window.ClientID,
-      playbackAccessTokenHash: window.PlaybackAccessTokenHash,
-      backupPlayerTypes: window.BackupPlayerTypes,
-      fallbackPlayerType: window.FallbackPlayerType,
-      forceAccessTokenPlayerType: window.ForceAccessTokenPlayerType,
-      skipPlayerReloadOnHevc: window.SkipPlayerReloadOnHevc,
-      alwaysReloadPlayerOnAd: window.AlwaysReloadPlayerOnAd,
-      reloadPlayerAfterAd: window.ReloadPlayerAfterAd,
-      playerReloadMinimalRequestsTime: window.PlayerReloadMinimalRequestsTime,
-      playerReloadMinimalRequestsPlayerIndex: window.PlayerReloadMinimalRequestsPlayerIndex,
-      playerBufferingFix: window.PlayerBufferingFix,
-      playerBufferingDelay: window.PlayerBufferingDelay,
-      playerBufferingSameStateCount: window.PlayerBufferingSameStateCount,
-      playerBufferingDangerZone: window.PlayerBufferingDangerZone,
-      playerBufferingDoPlayerReload: window.PlayerBufferingDoPlayerReload,
-      playerBufferingMinRepeatDelay: window.PlayerBufferingMinRepeatDelay,
-      playerBufferingPrerollCheckEnabled: window.PlayerBufferingPrerollCheckEnabled,
-      playerBufferingPrerollCheckOffset: window.PlayerBufferingPrerollCheckOffset,
-      isAdStrippingEnabled: window.IsAdStrippingEnabled,
-      enabled: window.Enabled,
-      showBanner: window.ShowBanner,
-      debugLogs: window.DebugLogs,
-      allowlist: window.Allowlist
+      adSignifier: opts.AdSignifier,
+      clientId: opts.ClientID,
+      playbackAccessTokenHash: opts.PlaybackAccessTokenHash,
+      backupPlayerTypes: opts.BackupPlayerTypes,
+      fallbackPlayerType: opts.FallbackPlayerType,
+      forceAccessTokenPlayerType: opts.ForceAccessTokenPlayerType,
+      skipPlayerReloadOnHevc: opts.SkipPlayerReloadOnHevc,
+      alwaysReloadPlayerOnAd: opts.AlwaysReloadPlayerOnAd,
+      reloadPlayerAfterAd: opts.ReloadPlayerAfterAd,
+      playerReloadMinimalRequestsTime: opts.PlayerReloadMinimalRequestsTime,
+      playerReloadMinimalRequestsPlayerIndex: opts.PlayerReloadMinimalRequestsPlayerIndex,
+      playerBufferingFix: opts.PlayerBufferingFix,
+      playerBufferingDelay: opts.PlayerBufferingDelay,
+      playerBufferingSameStateCount: opts.PlayerBufferingSameStateCount,
+      playerBufferingDangerZone: opts.PlayerBufferingDangerZone,
+      playerBufferingDoPlayerReload: opts.PlayerBufferingDoPlayerReload,
+      playerBufferingMinRepeatDelay: opts.PlayerBufferingMinRepeatDelay,
+      playerBufferingPrerollCheckEnabled: opts.PlayerBufferingPrerollCheckEnabled,
+      playerBufferingPrerollCheckOffset: opts.PlayerBufferingPrerollCheckOffset,
+      isAdStrippingEnabled: opts.IsAdStrippingEnabled,
+      enabled: opts.Enabled,
+      showBanner: opts.ShowBanner,
+      debugLogs: opts.DebugLogs,
+      allowlist: opts.Allowlist
     };
   }
 
@@ -245,8 +285,8 @@
         const newBlobStr = `
           const pendingFetchRequests = new Map();
           ${debugLog.toString()}
-          ${resolveLanguage.toString()}
           ${isChannelAllowed.toString()}
+          ${findNonLiveExtinf.toString()}
           ${stripAdSegments.toString()}
           ${getStreamUrlForResolution.toString()}
           ${processM3U8.toString()}
@@ -260,11 +300,11 @@
           ${replaceServerTimeInM3u8.toString()}
           const workerString = getWasmWorkerJs(${JSON.stringify(String(twitchBlobUrl))});
           declareOptions(self, ${workerCfgJson});
-          GQLDeviceID = ${JSON.stringify(GQLDeviceID || null)};
-          AuthorizationHeader = ${AuthorizationHeader === undefined ? 'undefined' : JSON.stringify(AuthorizationHeader)};
-          ClientIntegrityHeader = ${JSON.stringify(ClientIntegrityHeader || null)};
-          ClientVersion = ${JSON.stringify(ClientVersion || null)};
-          ClientSession = ${JSON.stringify(ClientSession || null)};
+          GQLDeviceID = ${JSON.stringify(opts.GQLDeviceID || null)};
+          AuthorizationHeader = ${opts.AuthorizationHeader === undefined ? 'undefined' : JSON.stringify(opts.AuthorizationHeader)};
+          ClientIntegrityHeader = ${JSON.stringify(opts.ClientIntegrityHeader || null)};
+          ClientVersion = ${JSON.stringify(opts.ClientVersion || null)};
+          ClientSession = ${JSON.stringify(opts.ClientSession || null)};
           self.addEventListener('message', function(e) {
             if (e.data.key == 'UpdateClientVersion') {
               ClientVersion = e.data.value;
@@ -314,7 +354,9 @@
           hookWorkerFetch();
           eval(workerString);
         `;
-        super(URL.createObjectURL(new Blob([newBlobStr])), options);
+        const wrappedBlobUrl = URL.createObjectURL(new Blob([newBlobStr]));
+        super(wrappedBlobUrl, options);
+        workerBlobUrls.set(this, wrappedBlobUrl);
         twitchWorkers.push(this);
         this.addEventListener('message', (e) => {
           if (e.data.key == 'UpdateAdBlockBanner') {
@@ -336,6 +378,19 @@
           }
         });
       }
+
+      terminate() {
+        const idx = twitchWorkers.indexOf(this);
+        if (idx !== -1) {
+          twitchWorkers.splice(idx, 1);
+        }
+        const blobUrl = workerBlobUrls.get(this);
+        if (blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          workerBlobUrls.delete(this);
+        }
+        return super.terminate();
+      }
     };
 
     let workerInstance = reinsertWorkers(newWorker, reinsert);
@@ -347,7 +402,7 @@
         if (isValidWorker(value)) {
           workerInstance = value;
         } else {
-          debugLog('Attempt to set twitch worker denied');
+          mainDebugLog('Attempt to set twitch worker denied');
         }
       }
     });
@@ -517,6 +572,17 @@
     return newServerTime ? encodingsM3u8.replace(new RegExp('(SERVER-TIME=")[0-9.]+"'), `SERVER-TIME="${newServerTime}"`) : encodingsM3u8;
   }
 
+  // Serializada dentro del Web Worker (debe mantenerse pura y sin referencias externas)
+  function findNonLiveExtinf(textStr) {
+    const lines = textStr.replaceAll('\r', '').split('\n');
+    for (let i = 0; i < lines.length - 1; i++) {
+      if (lines[i].startsWith('#EXTINF') && !lines[i].includes(',live')) {
+        return lines[i];
+      }
+    }
+    return null;
+  }
+
   function stripAdSegments(textStr, stripAllSegments, streamInfo) {
     let hasStrippedAdSegments = false;
     const lines = textStr.replaceAll('\r', '').split('\n');
@@ -666,6 +732,7 @@
                   debugLog(playerType, '-> GQL sin streamPlaybackAccessToken', accessToken?.errors || '');
                 } else {
                   const urlInfo = new URL('https://usher.ttvnw.net/api/' + (V2API ? 'v2/' : '') + 'channel/hls/' + streamInfo.ChannelName + '.m3u8' + streamInfo.UsherParams);
+                  urlInfo.searchParams.delete('parent_domains');
                   urlInfo.searchParams.set('sig', tokenData.signature);
                   urlInfo.searchParams.set('token', tokenData.value);
                   const encodingsM3u8Response = await realFetch(urlInfo.href);
@@ -692,7 +759,9 @@
                   if (playerType == FallbackPlayerType) {
                     fallbackM3u8 = m3u8Text;
                   }
-                  const hasAdInBackup = m3u8Text.includes(AdSignifier);
+                  const hasAdTag = m3u8Text.includes(AdSignifier) || m3u8Text.includes('X-TV-TWITCH-AD-');
+                  const nonLiveExtinf = findNonLiveExtinf(m3u8Text);
+                  const hasAdInBackup = hasAdTag || Boolean(nonLiveExtinf);
                   if ((!hasAdInBackup && (SimulatedAdsDepth == 0 || playerTypeIndex >= SimulatedAdsDepth - 1)) || (!fallbackM3u8 && playerTypeIndex >= BackupPlayerTypes.length - 1)) {
                     if (!hasAdInBackup) {
                       debugLog(playerType, '-> LIMPIO ✓');
@@ -704,7 +773,11 @@
                     break;
                   }
                   if (hasAdInBackup) {
-                    debugLog(playerType, '-> descartado (contiene ' + AdSignifier + ')');
+                    if (hasAdTag) {
+                      debugLog(playerType, '-> descartado (contiene ' + AdSignifier + ')');
+                    } else {
+                      debugLog(playerType, '-> descartado (segmento sin ,live:', nonLiveExtinf + ')');
+                    }
                   }
                   if (isFullyCachedPlayerType) {
                     break;
@@ -743,8 +816,13 @@
         }
       }
       const stripHevc = isHevc && streamInfo.ModifiedM3U8;
+      const wasStrippingAdSegments = streamInfo.IsStrippingAdSegments;
       if (IsAdStrippingEnabled || stripHevc) {
         textStr = stripAdSegments(textStr, stripHevc, streamInfo);
+      }
+      if (wasStrippingAdSegments && !streamInfo.IsStrippingAdSegments) {
+        debugLog('Recuperado desde filtrado de segmentos a stream limpio; reanudando reproductor');
+        postMessage({ key: 'PauseResumePlayer' });
       }
     } else if (streamInfo.IsShowingAd) {
       debugLog('Anuncio finalizado, volviendo al stream principal');
@@ -855,18 +933,19 @@
     isLive: true
   };
 
-  function monitorPlayerBuffering() {
-    if (window.Enabled && playerForMonitoringBuffering) {
+  function monitorPlayerState() {
+    if (playerForMonitoringBuffering && !playerForMonitoringBuffering.player?.core) {
+      playerForMonitoringBuffering = null;
+    }
+    if (opts.PlayerBufferingFix && opts.Enabled && playerForMonitoringBuffering) {
       try {
         const player = playerForMonitoringBuffering.player;
         const state = playerForMonitoringBuffering.state;
-        if (!player.core) {
-          playerForMonitoringBuffering = null;
-        } else if (
+        if (
           state.props?.content?.type === 'live' &&
           !player.isPaused() &&
           !player.getHTMLVideoElement()?.ended &&
-          playerBufferState.lastFixTime <= Date.now() - PlayerBufferingMinRepeatDelay &&
+          playerBufferState.lastFixTime <= Date.now() - opts.PlayerBufferingMinRepeatDelay &&
           !isActivelyStrippingAds
         ) {
           const m3u8Url = player.core?.state?.path;
@@ -890,17 +969,17 @@
           if (position !== undefined && bufferedPosition !== undefined) {
             if (
               playerBufferState.hasStreamStarted &&
-              (!PlayerBufferingPrerollCheckEnabled || position > PlayerBufferingPrerollCheckOffset) &&
-              (playerBufferState.position == position || bufferDuration < PlayerBufferingDangerZone) &&
+              (!opts.PlayerBufferingPrerollCheckEnabled || position > opts.PlayerBufferingPrerollCheckOffset) &&
+              (playerBufferState.position == position || bufferDuration < opts.PlayerBufferingDangerZone) &&
               playerBufferState.bufferedPosition == bufferedPosition &&
               playerBufferState.bufferDuration >= bufferDuration &&
               (position != 0 || bufferedPosition != 0 || bufferDuration != 0)
             ) {
               playerBufferState.numSame++;
-              if (playerBufferState.numSame == PlayerBufferingSameStateCount) {
-                debugLog('Mitigando buffering atascado:', playerBufferState.position, playerBufferState.bufferedPosition, playerBufferState.bufferDuration);
-                const isPausePlay = !PlayerBufferingDoPlayerReload;
-                const isReload = PlayerBufferingDoPlayerReload;
+              if (playerBufferState.numSame == opts.PlayerBufferingSameStateCount) {
+                mainDebugLog('Mitigando buffering atascado:', playerBufferState.position, playerBufferState.bufferedPosition, playerBufferState.bufferDuration);
+                const isPausePlay = !opts.PlayerBufferingDoPlayerReload;
+                const isReload = opts.PlayerBufferingDoPlayerReload;
                 doTwitchPlayerTask(isPausePlay, isReload);
                 playerBufferState.lastFixTime = Date.now();
                 playerBufferState.numSame = 0;
@@ -916,7 +995,7 @@
           }
         }
       } catch (err) {
-        debugLog('Error monitoreando buffering:', err);
+        mainDebugLog('Error monitoreando buffering:', err);
         playerForMonitoringBuffering = null;
       }
     }
@@ -937,9 +1016,19 @@
     const currentChannel = getCurrentChannel();
     if (currentChannel !== lastReportedChannel) {
       lastReportedChannel = currentChannel;
-      emitStatusUpdate(lastStatusSnapshot);
+      if (lastStatusSnapshot.hasAds || isActivelyStrippingAds || wasShowingAd) {
+        updateAdblockBanner({
+          hasAds: false,
+          isMidroll: false,
+          isStrippingAdSegments: false,
+          numStrippedAdSegments: 0,
+          activeBackupPlayerType: null
+        });
+      } else {
+        emitStatusUpdate(lastStatusSnapshot);
+      }
     }
-    setTimeout(monitorPlayerBuffering, PlayerBufferingDelay);
+    setTimeout(monitorPlayerState, opts.PlayerBufferingDelay || 600);
   }
 
   function updateAdblockBanner(data) {
@@ -985,7 +1074,7 @@
         playerRootDiv.appendChild(adBlockDiv);
       }
       if (adBlockDiv != null) {
-        const isEn = window.Language === 'en';
+        const isEn = currentLanguage === 'en';
         const label = isEn
           ? 'PurpleNoBreak: Blocking ad'
             + (data.isMidroll ? ' (midroll)' : '')
@@ -995,11 +1084,11 @@
             + (data.isStrippingAdSegments ? ' (filtrando segmentos)' : '');
         adBlockDiv.P.textContent = label;
         const shouldShow = Boolean(
-          window.Enabled
-          && window.ShowBanner
+          opts.Enabled
+          && opts.ShowBanner
           && hasAds
           && playerBufferState.isLive
-          && !isChannelAllowed(getCurrentChannel())
+          && !isMainChannelAllowed(getCurrentChannel())
         );
         adBlockDiv.style.display = shouldShow ? 'block' : 'none';
       }
@@ -1056,13 +1145,13 @@
   function doTwitchPlayerTask(isPausePlay, isReload) {
     const playerAndState = getPlayerAndState();
     if (!playerAndState) {
-      debugLog('No se encontró el nodo raíz de React');
+      mainDebugLog('No se encontró el nodo raíz de React');
       return;
     }
     const player = playerAndState.player;
     const playerState = playerAndState.state;
     if (!player || !playerState) {
-      debugLog('No se encontró la instancia del reproductor');
+      mainDebugLog('No se encontró la instancia del reproductor');
       return;
     }
     if (player.isPaused() || player.core?.paused) {
@@ -1097,7 +1186,7 @@
         }
       } catch {}
 
-      debugLog('Recargando reproductor de Twitch');
+      mainDebugLog('Recargando reproductor de Twitch');
       playerState.setSrc({ isNewMediaPlayerInstance: true, refreshAccessToken: true });
       postTwitchWorkerMessage('TriggeredPlayerReload');
       player.play();
@@ -1114,19 +1203,27 @@
     }
   }
 
-  window.reloadTwitchPlayer = () => {
-    doTwitchPlayerTask(false, true);
-  };
-
   function postTwitchWorkerMessage(key, value) {
-    twitchWorkers.forEach((worker) => {
-      worker.postMessage({ key: key, value: value });
-    });
+    for (let i = twitchWorkers.length - 1; i >= 0; i--) {
+      const worker = twitchWorkers[i];
+      try {
+        worker.postMessage({ key: key, value: value });
+      } catch {
+        twitchWorkers.splice(i, 1);
+        const blobUrl = workerBlobUrls.get(worker);
+        if (blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          workerBlobUrls.delete(worker);
+        }
+      }
+    }
   }
+
+  let realWindowFetch = window.fetch;
 
   async function handleWorkerFetchRequest(fetchRequest) {
     try {
-      const response = await window.realFetch(fetchRequest.url, fetchRequest.options);
+      const response = await realWindowFetch(fetchRequest.url, fetchRequest.options);
       const responseBody = await response.text();
       return {
         id: fetchRequest.id,
@@ -1145,52 +1242,52 @@
 
   function hookFetch() {
     const realFetch = window.fetch;
-    window.realFetch = realFetch;
+    realWindowFetch = realFetch;
     window.fetch = function (url, init) {
       if (typeof url === 'string' && url.includes('gql') && init && init.headers) {
         let deviceId = init.headers['X-Device-Id'];
         if (typeof deviceId !== 'string') {
           deviceId = init.headers['Device-ID'];
         }
-        if (typeof deviceId === 'string' && GQLDeviceID != deviceId) {
-          GQLDeviceID = deviceId;
-          postTwitchWorkerMessage('UpdateDeviceId', GQLDeviceID);
+        if (typeof deviceId === 'string' && opts.GQLDeviceID != deviceId) {
+          opts.GQLDeviceID = deviceId;
+          postTwitchWorkerMessage('UpdateDeviceId', opts.GQLDeviceID);
         }
-        if (typeof init.headers['Client-Version'] === 'string' && init.headers['Client-Version'] !== ClientVersion) {
-          postTwitchWorkerMessage('UpdateClientVersion', ClientVersion = init.headers['Client-Version']);
+        if (typeof init.headers['Client-Version'] === 'string' && init.headers['Client-Version'] !== opts.ClientVersion) {
+          postTwitchWorkerMessage('UpdateClientVersion', opts.ClientVersion = init.headers['Client-Version']);
         }
-        if (typeof init.headers['Client-Session-Id'] === 'string' && init.headers['Client-Session-Id'] !== ClientSession) {
-          postTwitchWorkerMessage('UpdateClientSession', ClientSession = init.headers['Client-Session-Id']);
+        if (typeof init.headers['Client-Session-Id'] === 'string' && init.headers['Client-Session-Id'] !== opts.ClientSession) {
+          postTwitchWorkerMessage('UpdateClientSession', opts.ClientSession = init.headers['Client-Session-Id']);
         }
-        if (typeof init.headers['Client-Integrity'] === 'string' && init.headers['Client-Integrity'] !== ClientIntegrityHeader) {
-          postTwitchWorkerMessage('UpdateClientIntegrityHeader', ClientIntegrityHeader = init.headers['Client-Integrity']);
+        if (typeof init.headers['Client-Integrity'] === 'string' && init.headers['Client-Integrity'] !== opts.ClientIntegrityHeader) {
+          postTwitchWorkerMessage('UpdateClientIntegrityHeader', opts.ClientIntegrityHeader = init.headers['Client-Integrity']);
         }
-        if (typeof init.headers['Authorization'] === 'string' && init.headers['Authorization'] !== AuthorizationHeader) {
-          postTwitchWorkerMessage('UpdateAuthorizationHeader', AuthorizationHeader = init.headers['Authorization']);
+        if (typeof init.headers['Authorization'] === 'string' && init.headers['Authorization'] !== opts.AuthorizationHeader) {
+          postTwitchWorkerMessage('UpdateAuthorizationHeader', opts.AuthorizationHeader = init.headers['Authorization']);
         }
 
-        if (window.Enabled && !isChannelAllowed(getCurrentChannel())) {
+        if (opts.Enabled && !isMainChannelAllowed(getCurrentChannel())) {
           if (typeof init.body === 'string' && init.body.includes('PlaybackAccessToken') && init.body.includes('picture-by-picture')) {
             init.body = '';
           }
-          if (ForceAccessTokenPlayerType && typeof init.body === 'string' && init.body.includes('PlaybackAccessToken')) {
+          if (opts.ForceAccessTokenPlayerType && typeof init.body === 'string' && init.body.includes('PlaybackAccessToken')) {
             let replacedPlayerType = '';
             const newBody = JSON.parse(init.body);
             if (Array.isArray(newBody)) {
               for (let i = 0; i < newBody.length; i++) {
-                if (newBody[i]?.variables?.playerType && newBody[i]?.variables?.playerType !== ForceAccessTokenPlayerType) {
+                if (newBody[i]?.variables?.playerType && newBody[i]?.variables?.playerType !== opts.ForceAccessTokenPlayerType) {
                   replacedPlayerType = newBody[i].variables.playerType;
-                  newBody[i].variables.playerType = ForceAccessTokenPlayerType;
+                  newBody[i].variables.playerType = opts.ForceAccessTokenPlayerType;
                 }
               }
             } else {
-              if (newBody?.variables?.playerType && newBody?.variables?.playerType !== ForceAccessTokenPlayerType) {
+              if (newBody?.variables?.playerType && newBody?.variables?.playerType !== opts.ForceAccessTokenPlayerType) {
                 replacedPlayerType = newBody.variables.playerType;
-                newBody.variables.playerType = ForceAccessTokenPlayerType;
+                newBody.variables.playerType = opts.ForceAccessTokenPlayerType;
               }
             }
             if (replacedPlayerType) {
-              debugLog(`playerType '${replacedPlayerType}' -> '${ForceAccessTokenPlayerType}'`);
+              mainDebugLog(`playerType '${replacedPlayerType}' -> '${opts.ForceAccessTokenPlayerType}'`);
               init.body = JSON.stringify(newBody);
             }
           }
@@ -1278,8 +1375,32 @@
         localStorageHookFailed = true;
       }
     } catch (err) {
-      debugLog('localStorageHooks failed:', err);
+      mainDebugLog('localStorageHooks failed:', err);
       localStorageHookFailed = true;
+    }
+  }
+
+  function syncDebugHelpers() {
+    if (opts.DebugLogs) {
+      window.reloadTwitchPlayer = () => {
+        doTwitchPlayerTask(false, true);
+      };
+      window.simulateAds = (depth) => {
+        if (depth === undefined || depth < 0) {
+          console.log('[PurpleNoBreak] Se requiere un parámetro numérico (0 = desactivar, 1+ = simular anuncio)');
+          return;
+        }
+        postTwitchWorkerMessage('SimulateAds', depth);
+      };
+      window.allSegmentsAreAdSegments = () => {
+        postTwitchWorkerMessage('AllSegmentsAreAdSegments');
+      };
+    } else {
+      try {
+        delete window.reloadTwitchPlayer;
+        delete window.simulateAds;
+        delete window.allSegmentsAreAdSegments;
+      } catch {}
     }
   }
 
@@ -1290,33 +1411,34 @@
     }
     const { type, payload } = event.data;
     if (type === 'PNB_SET_SETTINGS' && payload) {
-      if (typeof payload.enabled === 'boolean') window.Enabled = payload.enabled;
-      if (typeof payload.showBanner === 'boolean') window.ShowBanner = payload.showBanner;
-      if (typeof payload.debugLogs === 'boolean') window.DebugLogs = payload.debugLogs;
+      if (typeof payload.enabled === 'boolean') opts.Enabled = payload.enabled;
+      if (typeof payload.showBanner === 'boolean') opts.ShowBanner = payload.showBanner;
+      if (typeof payload.debugLogs === 'boolean') opts.DebugLogs = payload.debugLogs;
       if (Array.isArray(payload.allowlist)) {
-        window.Allowlist = payload.allowlist.map((ch) => String(ch).toLowerCase());
+        opts.Allowlist = normalizeAllowlist(payload.allowlist);
       }
       if (typeof payload.language === 'string') {
-        window.Language = resolveLanguage(payload.language);
+        currentLanguage = resolveLanguage(payload.language);
       }
+      syncDebugHelpers();
       postTwitchWorkerMessage('UpdateSettings', {
-        enabled: window.Enabled,
-        showBanner: window.ShowBanner,
-        debugLogs: window.DebugLogs,
-        allowlist: window.Allowlist
+        enabled: opts.Enabled,
+        showBanner: opts.ShowBanner,
+        debugLogs: opts.DebugLogs,
+        allowlist: opts.Allowlist
       });
-      if (!window.Enabled || isChannelAllowed(getCurrentChannel())) {
+      if (!opts.Enabled || isMainChannelAllowed(getCurrentChannel())) {
         updateAdblockBanner({ hasAds: false, isMidroll: false, isStrippingAdSegments: false, numStrippedAdSegments: 0 });
       } else if (lastStatusSnapshot.hasAds) {
         updateAdblockBanner(lastStatusSnapshot);
       } else {
         emitStatusUpdate(lastStatusSnapshot);
       }
-      debugLog('Ajustes aplicados:', {
-        enabled: window.Enabled,
-        showBanner: window.ShowBanner,
-        debugLogs: window.DebugLogs,
-        allowlist: window.Allowlist
+      mainDebugLog('Ajustes aplicados:', {
+        enabled: opts.Enabled,
+        showBanner: opts.ShowBanner,
+        debugLogs: opts.DebugLogs,
+        allowlist: opts.Allowlist
       });
     } else if (type === 'PNB_RELOAD_PLAYER') {
       doTwitchPlayerTask(false, true);
@@ -1325,28 +1447,16 @@
     }
   });
 
-  declareOptions(window, cfg);
+  declareOptions(opts, cfg);
+  syncDebugHelpers();
   hookWindowWorker();
   hookFetch();
-  if (PlayerBufferingFix) {
-    monitorPlayerBuffering();
-  }
+  monitorPlayerState();
   if (document.readyState === 'complete' || document.readyState === 'loaded' || document.readyState === 'interactive') {
     onContentLoaded();
   } else {
     window.addEventListener('DOMContentLoaded', onContentLoaded);
   }
-
-  window.simulateAds = (depth) => {
-    if (depth === undefined || depth < 0) {
-      console.log('[PurpleNoBreak] Se requiere un parámetro numérico (0 = desactivar, 1+ = simular anuncio)');
-      return;
-    }
-    postTwitchWorkerMessage('SimulateAds', depth);
-  };
-  window.allSegmentsAreAdSegments = () => {
-    postTwitchWorkerMessage('AllSegmentsAreAdSegments');
-  };
 
   emitStatusUpdate(lastStatusSnapshot);
 })();

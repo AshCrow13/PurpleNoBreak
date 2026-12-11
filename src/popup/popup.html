@@ -19,6 +19,11 @@
       <span class="status-pill" id="statusPill">Cargando...</span>
     </header>
 
+    <section class="permission-banner" id="permissionBanner" hidden>
+      <p class="permission-text" id="permissionText">Se necesita permiso para twitch.tv para bloquear anuncios.</p>
+      <button type="button" class="btn-permission" id="btnGrantPermission">Conceder permiso</button>
+    </section>
+
     <section class="stats-grid" aria-label="Estadísticas de bloqueo">
       <div class="stat-box">
         <span class="stat-label" id="statTabLabel">En esta pestaña</span>
@@ -102,6 +107,7 @@
     </footer>
   </div>
 
+  <script src="../shared.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -5,14 +5,34 @@
   'use strict';
 
   const api = globalThis.browser ?? globalThis.chrome;
-  const DEFAULT_SETTINGS = {
-    enabled: true,
-    showBanner: true,
-    debugLogs: false,
-    allowlist: [],
-    totalAdsBlocked: 0,
-    language: 'auto'
-  };
+  const shared = globalThis.PNB_SHARED || {};
+  const TWITCH_ORIGINS = shared.TWITCH_ORIGINS || ['*://*.twitch.tv/*'];
+
+  function getDefaultSettings() {
+    if (typeof shared.createDefaultSettings === 'function') {
+      return shared.createDefaultSettings();
+    }
+    return {
+      enabled: true,
+      showBanner: true,
+      debugLogs: false,
+      allowlist: [],
+      totalAdsBlocked: 0,
+      language: 'auto'
+    };
+  }
+
+  const isTwitchHostname = typeof shared.isTwitchHostname === 'function'
+    ? shared.isTwitchHostname
+    : (hostname) => /(^|\.)twitch\.tv$/.test(String(hostname || ''));
+
+  const normalizeAllowlist = typeof shared.normalizeAllowlist === 'function'
+    ? shared.normalizeAllowlist
+    : (list) => (Array.isArray(list) ? list.map((ch) => String(ch).toLowerCase()) : []);
+
+  const extractChannelFromUrl = typeof shared.extractChannelFromUrl === 'function'
+    ? shared.extractChannelFromUrl
+    : () => null;
 
   const TRANSLATIONS = {
     es: {
@@ -32,10 +52,15 @@
       footerEngine: 'Motor: vaft (embed → popout → autoplay → pbp)',
       footerReport: 'Reportar fallo',
       statusPaused: 'Pausado',
+      statusPermissionNeeded: 'Sin permiso',
       statusOutside: 'Fuera de Twitch',
       statusAllowlisted: 'Permitido en canal',
       statusBlocking: (type) => (type ? `Bloqueando (${type})` : 'Bloqueando ad'),
       statusProtected: 'Protegido',
+      permissionText: 'Se necesita permiso para twitch.tv para bloquear anuncios.',
+      btnGrantPermission: 'Conceder permiso',
+      feedbackPermissionGranted: 'Permiso concedido. Recarga Twitch si ya estaba abierto.',
+      feedbackPermissionDenied: 'Permiso denegado.',
       feedbackAllowlisted: (ch) => `Bloqueo pausado en ${ch}.`,
       feedbackUnallowlisted: (ch) => `Bloqueo activado en ${ch}.`,
       feedbackReloaded: 'Reproductor recargado.',
@@ -58,23 +83,21 @@
       footerEngine: 'Engine: vaft (embed → popout → autoplay → pbp)',
       footerReport: 'Report issue',
       statusPaused: 'Paused',
+      statusPermissionNeeded: 'Permission needed',
       statusOutside: 'Outside Twitch',
       statusAllowlisted: 'Allowed on channel',
       statusBlocking: (type) => (type ? `Blocking (${type})` : 'Blocking ad'),
       statusProtected: 'Protected',
+      permissionText: 'Permission for twitch.tv is required to block ads.',
+      btnGrantPermission: 'Grant permission',
+      feedbackPermissionGranted: 'Permission granted. Reload Twitch if already open.',
+      feedbackPermissionDenied: 'Permission denied.',
       feedbackAllowlisted: (ch) => `Blocking paused on ${ch}.`,
       feedbackUnallowlisted: (ch) => `Blocking enabled on ${ch}.`,
       feedbackReloaded: 'Player reloaded.',
       feedbackReloadTab: 'Reload the Twitch tab to apply.'
     }
   };
-
-  const RESERVED_TWITCH_PATHS = new Set([
-    'directory', 'downloads', 'jobs', 'p', 'payments', 'products', 'search',
-    'settings', 'subscriptions', 'team', 'turbo', 'u', 'videos', 'wallet',
-    'inventory', 'drops', 'friends', 'messages', 'following', 'schedule',
-    'about', 'clips'
-  ]);
 
   const toggleEnabled = document.getElementById('toggleEnabled');
   const toggleBanner = document.getElementById('toggleBanner');
@@ -85,6 +108,9 @@
   const btnReload = document.getElementById('btnReload');
   const statusDot = document.getElementById('statusDot');
   const statusPill = document.getElementById('statusPill');
+  const permissionBanner = document.getElementById('permissionBanner');
+  const permissionText = document.getElementById('permissionText');
+  const btnGrantPermission = document.getElementById('btnGrantPermission');
   const feedbackText = document.getElementById('feedbackText');
   const versionText = document.getElementById('versionText');
   const statTabBlocked = document.getElementById('statTabBlocked');
@@ -107,6 +133,7 @@
 
   let activeTabId = null;
   let isTwitchTab = false;
+  let hasHostPermission = true;
   let currentChannel = null;
   let allowlist = [];
   let lastTabStatus = null;
@@ -114,9 +141,13 @@
   let currentLang = 'es';
 
   function resolveLanguage(lang) {
+    const uiLang = api.i18n?.getUILanguage?.();
+    if (typeof shared.resolveLanguage === 'function') {
+      return shared.resolveLanguage(lang, uiLang);
+    }
     if (lang === 'es' || lang === 'en') return lang;
-    const uiLang = (api.i18n?.getUILanguage?.() || navigator.language || 'es').toLowerCase();
-    return uiLang.startsWith('es') ? 'es' : 'en';
+    const candidate = (uiLang || navigator.language || 'es').toLowerCase();
+    return candidate.startsWith('es') ? 'es' : 'en';
   }
 
   function t() {
@@ -142,6 +173,8 @@
     btnReload.textContent = strings.btnReload;
     footerEngine.textContent = strings.footerEngine;
     footerReport.textContent = strings.footerReport;
+    permissionText.textContent = strings.permissionText;
+    btnGrantPermission.textContent = strings.btnGrantPermission;
 
     if (currentChannel) {
       allowlistChannelDesc.textContent = strings.allowlistDesc(currentChannel);
@@ -150,25 +183,6 @@
     btnLangEs.classList.toggle('active', currentLang === 'es');
     btnLangEn.classList.toggle('active', currentLang === 'en');
     renderStatus(toggleEnabled.checked, lastTabStatus);
-  }
-
-  function extractChannelFromUrl(urlStr) {
-    try {
-      const url = new URL(urlStr || '');
-      if (!/(^|\.)twitch\.tv$/.test(url.hostname)) return null;
-      const segments = url.pathname.split('/').filter(Boolean);
-      if (segments.length === 0) return null;
-      let candidate = null;
-      if ((segments[0] === 'popout' || segments[0] === 'moderator') && segments[1]) {
-        candidate = segments[1];
-      } else if (!RESERVED_TWITCH_PATHS.has(segments[0].toLowerCase())) {
-        candidate = segments[0];
-      }
-      if (candidate && /^[a-z0-9_]{1,25}$/i.test(candidate)) {
-        return candidate.toLowerCase();
-      }
-    } catch {}
-    return null;
   }
 
   function showFeedback(text) {
@@ -191,6 +205,13 @@
       statusDot.classList.add('disabled');
       statusPill.classList.add('disabled');
       statusPill.textContent = strings.statusPaused;
+      return;
+    }
+
+    if (!hasHostPermission) {
+      statusDot.classList.add('warning');
+      statusPill.classList.add('warning');
+      statusPill.textContent = strings.statusPermissionNeeded;
       return;
     }
 
@@ -218,30 +239,38 @@
     statusPill.textContent = strings.statusProtected;
   }
 
-  async function init() {
-    versionText.textContent = `v${api.runtime.getManifest().version}`;
+  async function checkHostPermission() {
+    if (!api.permissions?.contains) return true;
+    try {
+      return await api.permissions.contains({ origins: TWITCH_ORIGINS });
+    } catch {
+      return true;
+    }
+  }
 
-    const settings = await api.storage.local.get(DEFAULT_SETTINGS);
-    toggleEnabled.checked = Boolean(settings.enabled);
-    toggleBanner.checked = Boolean(settings.showBanner);
-    toggleDebug.checked = Boolean(settings.debugLogs);
-    allowlist = Array.isArray(settings.allowlist)
-      ? settings.allowlist.map((ch) => String(ch).toLowerCase())
-      : [];
-    statTotalBlocked.textContent = String(Number(settings.totalAdsBlocked) || 0);
+  async function refreshTabState() {
+    permissionBanner.hidden = hasHostPermission;
+
+    if (!hasHostPermission) {
+      isTwitchTab = false;
+      currentChannel = null;
+      lastTabStatus = null;
+      btnReload.disabled = true;
+      allowlistRow.hidden = true;
+      statTabBlocked.textContent = '0';
+      return;
+    }
 
     const tabs = await api.tabs.query({ active: true, currentWindow: true });
     const currentTab = tabs && tabs[0];
-    if (currentTab) {
-      activeTabId = currentTab.id;
-      try {
-        const url = new URL(currentTab.url || '');
-        isTwitchTab = /(^|\.)twitch\.tv$/.test(url.hostname);
-        currentChannel = extractChannelFromUrl(currentTab.url);
-      } catch {
-        isTwitchTab = false;
-        currentChannel = null;
-      }
+    activeTabId = currentTab?.id ?? null;
+    try {
+      const url = new URL(currentTab?.url || '');
+      isTwitchTab = isTwitchHostname(url.hostname);
+      currentChannel = extractChannelFromUrl(currentTab?.url);
+    } catch {
+      isTwitchTab = false;
+      currentChannel = null;
     }
 
     btnReload.disabled = !isTwitchTab;
@@ -249,13 +278,21 @@
     let tabStatus = null;
     if (isTwitchTab && activeTabId !== null) {
       try {
-        const res = await api.runtime.sendMessage({
-          type: 'GET_TAB_STATUS',
-          tabId: activeTabId
-        });
-        tabStatus = res?.status || null;
+        const liveRes = await api.tabs.sendMessage(activeTabId, { type: 'REQUEST_STATUS' });
+        tabStatus = liveRes?.status || null;
       } catch {
         tabStatus = null;
+      }
+      if (!tabStatus) {
+        try {
+          const res = await api.runtime.sendMessage({
+            type: 'GET_TAB_STATUS',
+            tabId: activeTabId
+          });
+          tabStatus = res?.status || null;
+        } catch {
+          tabStatus = null;
+        }
       }
     }
 
@@ -268,12 +305,42 @@
     if (isTwitchTab && currentChannel) {
       allowlistRow.hidden = false;
       toggleAllowlist.checked = allowlist.includes(currentChannel);
+      allowlistChannelDesc.textContent = t().allowlistDesc(currentChannel);
     } else {
       allowlistRow.hidden = true;
     }
+  }
 
+  async function init() {
+    versionText.textContent = `v${api.runtime.getManifest().version}`;
+
+    const settings = await api.storage.local.get(getDefaultSettings());
+    toggleEnabled.checked = Boolean(settings.enabled);
+    toggleBanner.checked = Boolean(settings.showBanner);
+    toggleDebug.checked = Boolean(settings.debugLogs);
+    allowlist = normalizeAllowlist(settings.allowlist);
+    statTotalBlocked.textContent = String(Number(settings.totalAdsBlocked) || 0);
+
+    hasHostPermission = await checkHostPermission();
+    await refreshTabState();
     applyLanguage(settings.language);
   }
+
+  btnGrantPermission.addEventListener('click', () => {
+    if (!api.permissions?.request) return;
+    api.permissions.request({ origins: TWITCH_ORIGINS }).then(async (granted) => {
+      if (granted) {
+        hasHostPermission = true;
+        await refreshTabState();
+        renderStatus(toggleEnabled.checked, lastTabStatus);
+        showFeedback(t().feedbackPermissionGranted);
+      } else {
+        showFeedback(t().feedbackPermissionDenied);
+      }
+    }).catch(() => {
+      showFeedback(t().feedbackPermissionDenied);
+    });
+  });
 
   toggleEnabled.addEventListener('change', async () => {
     const enabled = toggleEnabled.checked;
