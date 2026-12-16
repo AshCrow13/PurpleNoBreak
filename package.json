@@ -1,6 +1,6 @@
 {
   "name": "purplenobreak",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Bloqueador independiente de anuncios en streams de Twitch mediante intercepción HLS.",
   "private": true,
   "license": "MIT",
