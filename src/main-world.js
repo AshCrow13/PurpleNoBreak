@@ -57,8 +57,8 @@
     scope.PlayerReloadMinimalRequestsTime = c.playerReloadMinimalRequestsTime ?? 1500;
     scope.PlayerReloadMinimalRequestsPlayerIndex = c.playerReloadMinimalRequestsPlayerIndex ?? 2;
     scope.HasTriggeredPlayerReload = false;
-    scope.StreamInfos = [];
-    scope.StreamInfosByUrl = [];
+    scope.StreamInfos = {};
+    scope.StreamInfosByUrl = {};
     scope.GQLDeviceID = null;
     scope.ClientVersion = null;
     scope.ClientSession = null;
@@ -445,7 +445,7 @@
             };
             const send = function () {
               return realFetch(url, options).then(function (response) {
-                processAfter(response);
+                return processAfter(response);
               })['catch'](function (err) {
                 reject(err);
               });
@@ -453,8 +453,9 @@
             send();
           });
         } else if (url.includes('/channel/hls/') && !url.includes('picture-by-picture')) {
-          const channelName = (new URL(url)).pathname.match(/([^\/]+)(?=\.\w+$)/)[0];
-          if (isChannelAllowed(channelName)) {
+          const channelMatch = (new URL(url)).pathname.match(/([^\/]+)(?=\.\w+$)/);
+          const channelName = channelMatch ? channelMatch[0] : null;
+          if (!channelName || isChannelAllowed(channelName)) {
             return realFetch.apply(this, arguments);
           }
           V2API = url.includes('/api/v2/');
@@ -469,7 +470,8 @@
                 const encodingsM3u8 = await response.text();
                 const serverTime = getServerTimeFromM3u8(encodingsM3u8);
                 let streamInfo = StreamInfos[channelName];
-                if (streamInfo != null && streamInfo.EncodingsM3U8 != null && (await realFetch(streamInfo.EncodingsM3U8.match(/^https:.*\.m3u8$/m)[0])).status !== 200) {
+                const backupUrlMatch = streamInfo?.EncodingsM3U8?.match(/^https:.*\.m3u8$/m);
+                if (streamInfo != null && streamInfo.EncodingsM3U8 != null && (!backupUrlMatch || (await realFetch(backupUrlMatch[0])).status !== 200)) {
                   streamInfo = null;
                 }
                 if (streamInfo == null || streamInfo.EncodingsM3U8 == null) {
@@ -482,9 +484,9 @@
                     IsUsingModifiedM3U8: false,
                     UsherParams: (new URL(url)).search,
                     RequestedAds: new Set(),
-                    Urls: [],
+                    Urls: {},
                     ResolutionList: [],
-                    BackupEncodingsM3U8Cache: [],
+                    BackupEncodingsM3U8Cache: {},
                     ActiveBackupPlayerType: null,
                     IsMidroll: false,
                     IsStrippingAdSegments: false,
@@ -517,15 +519,17 @@
                           const codecsKey = 'CODECS';
                           if (resSettings[codecsKey] && (resSettings[codecsKey].startsWith('hev') || resSettings[codecsKey].startsWith('hvc'))) {
                             const oldResolution = resSettings['RESOLUTION'];
-                            const [targetWidth, targetHeight] = oldResolution.split('x').map(Number);
-                            const newResolutionInfo = nonHevcResolutionList.sort((a, b) => {
-                              const [streamWidthA, streamHeightA] = a.Resolution.split('x').map(Number);
-                              const [streamWidthB, streamHeightB] = b.Resolution.split('x').map(Number);
-                              return Math.abs((streamWidthA * streamHeightA) - (targetWidth * targetHeight)) - Math.abs((streamWidthB * streamHeightB) - (targetWidth * targetHeight));
-                            })[0];
-                            debugLog('ModifiedM3U8 swap', resSettings[codecsKey], '->', newResolutionInfo.Codecs);
-                            lines[i] = lines[i].replace(/CODECS="[^"]+"/, `CODECS="${newResolutionInfo.Codecs}"`);
-                            lines[i + 1] = newResolutionInfo.Url + ' '.repeat(i + 1);
+                            if (oldResolution) {
+                              const [targetWidth, targetHeight] = oldResolution.split('x').map(Number);
+                              const newResolutionInfo = nonHevcResolutionList.sort((a, b) => {
+                                const [streamWidthA, streamHeightA] = a.Resolution.split('x').map(Number);
+                                const [streamWidthB, streamHeightB] = b.Resolution.split('x').map(Number);
+                                return Math.abs((streamWidthA * streamHeightA) - (targetWidth * targetHeight)) - Math.abs((streamWidthB * streamHeightB) - (targetWidth * targetHeight));
+                              })[0];
+                              debugLog('ModifiedM3U8 swap', resSettings[codecsKey], '->', newResolutionInfo.Codecs);
+                              lines[i] = lines[i].replace(/CODECS="[^"]+"/, `CODECS="${newResolutionInfo.Codecs}"`);
+                              lines[i + 1] = newResolutionInfo.Url + ' '.repeat(i + 1);
+                            }
                           }
                         }
                       }
@@ -543,7 +547,7 @@
             };
             const send = function () {
               return realFetch(url, options).then(function (response) {
-                processAfter(response);
+                return processAfter(response);
               })['catch'](function (err) {
                 reject(err);
               });
@@ -688,7 +692,7 @@
           if (line.startsWith('#EXTINF') && lines.length > i + 1) {
             if (!line.includes(',live') && !streamInfo.RequestedAds.has(lines[i + 1])) {
               streamInfo.RequestedAds.add(lines[i + 1]);
-              fetch(lines[i + 1]).then((response) => { response.blob(); });
+              fetch(lines[i + 1]).then((response) => { response.blob(); }).catch(() => {});
               break;
             }
           }
@@ -897,7 +901,7 @@
     const headers = {
       'Client-ID': ClientID,
       'X-Device-Id': GQLDeviceID,
-      'Authorization': AuthorizationHeader,
+      ...(AuthorizationHeader && { 'Authorization': AuthorizationHeader }),
       ...(ClientIntegrityHeader && { 'Client-Integrity': ClientIntegrityHeader }),
       ...(ClientVersion && { 'Client-Version': ClientVersion }),
       ...(ClientSession && { 'Client-Session-Id': ClientSession })
@@ -1245,25 +1249,34 @@
     realWindowFetch = realFetch;
     window.fetch = function (url, init) {
       if (typeof url === 'string' && url.includes('gql') && init && init.headers) {
-        let deviceId = init.headers['X-Device-Id'];
+        const getHeader = (name) => (
+          init.headers instanceof Headers
+            ? init.headers.get(name)
+            : init.headers[name]
+        );
+        let deviceId = getHeader('X-Device-Id');
         if (typeof deviceId !== 'string') {
-          deviceId = init.headers['Device-ID'];
+          deviceId = getHeader('Device-ID');
         }
         if (typeof deviceId === 'string' && opts.GQLDeviceID != deviceId) {
           opts.GQLDeviceID = deviceId;
           postTwitchWorkerMessage('UpdateDeviceId', opts.GQLDeviceID);
         }
-        if (typeof init.headers['Client-Version'] === 'string' && init.headers['Client-Version'] !== opts.ClientVersion) {
-          postTwitchWorkerMessage('UpdateClientVersion', opts.ClientVersion = init.headers['Client-Version']);
+        const clientVersion = getHeader('Client-Version');
+        if (typeof clientVersion === 'string' && clientVersion !== opts.ClientVersion) {
+          postTwitchWorkerMessage('UpdateClientVersion', opts.ClientVersion = clientVersion);
         }
-        if (typeof init.headers['Client-Session-Id'] === 'string' && init.headers['Client-Session-Id'] !== opts.ClientSession) {
-          postTwitchWorkerMessage('UpdateClientSession', opts.ClientSession = init.headers['Client-Session-Id']);
+        const clientSession = getHeader('Client-Session-Id');
+        if (typeof clientSession === 'string' && clientSession !== opts.ClientSession) {
+          postTwitchWorkerMessage('UpdateClientSession', opts.ClientSession = clientSession);
         }
-        if (typeof init.headers['Client-Integrity'] === 'string' && init.headers['Client-Integrity'] !== opts.ClientIntegrityHeader) {
-          postTwitchWorkerMessage('UpdateClientIntegrityHeader', opts.ClientIntegrityHeader = init.headers['Client-Integrity']);
+        const clientIntegrity = getHeader('Client-Integrity');
+        if (typeof clientIntegrity === 'string' && clientIntegrity !== opts.ClientIntegrityHeader) {
+          postTwitchWorkerMessage('UpdateClientIntegrityHeader', opts.ClientIntegrityHeader = clientIntegrity);
         }
-        if (typeof init.headers['Authorization'] === 'string' && init.headers['Authorization'] !== opts.AuthorizationHeader) {
-          postTwitchWorkerMessage('UpdateAuthorizationHeader', opts.AuthorizationHeader = init.headers['Authorization']);
+        const authorization = getHeader('Authorization');
+        if (typeof authorization === 'string' && authorization !== opts.AuthorizationHeader) {
+          postTwitchWorkerMessage('UpdateAuthorizationHeader', opts.AuthorizationHeader = authorization);
         }
 
         if (opts.Enabled && !isMainChannelAllowed(getCurrentChannel())) {
@@ -1271,25 +1284,27 @@
             init.body = '';
           }
           if (opts.ForceAccessTokenPlayerType && typeof init.body === 'string' && init.body.includes('PlaybackAccessToken')) {
-            let replacedPlayerType = '';
-            const newBody = JSON.parse(init.body);
-            if (Array.isArray(newBody)) {
-              for (let i = 0; i < newBody.length; i++) {
-                if (newBody[i]?.variables?.playerType && newBody[i]?.variables?.playerType !== opts.ForceAccessTokenPlayerType) {
-                  replacedPlayerType = newBody[i].variables.playerType;
-                  newBody[i].variables.playerType = opts.ForceAccessTokenPlayerType;
+            try {
+              let replacedPlayerType = '';
+              const newBody = JSON.parse(init.body);
+              if (Array.isArray(newBody)) {
+                for (let i = 0; i < newBody.length; i++) {
+                  if (newBody[i]?.variables?.playerType && newBody[i]?.variables?.playerType !== opts.ForceAccessTokenPlayerType) {
+                    replacedPlayerType = newBody[i].variables.playerType;
+                    newBody[i].variables.playerType = opts.ForceAccessTokenPlayerType;
+                  }
+                }
+              } else {
+                if (newBody?.variables?.playerType && newBody?.variables?.playerType !== opts.ForceAccessTokenPlayerType) {
+                  replacedPlayerType = newBody.variables.playerType;
+                  newBody.variables.playerType = opts.ForceAccessTokenPlayerType;
                 }
               }
-            } else {
-              if (newBody?.variables?.playerType && newBody?.variables?.playerType !== opts.ForceAccessTokenPlayerType) {
-                replacedPlayerType = newBody.variables.playerType;
-                newBody.variables.playerType = opts.ForceAccessTokenPlayerType;
+              if (replacedPlayerType) {
+                mainDebugLog(`playerType '${replacedPlayerType}' -> '${opts.ForceAccessTokenPlayerType}'`);
+                init.body = JSON.stringify(newBody);
               }
-            }
-            if (replacedPlayerType) {
-              mainDebugLog(`playerType '${replacedPlayerType}' -> '${opts.ForceAccessTokenPlayerType}'`);
-              init.body = JSON.stringify(newBody);
-            }
+            } catch {}
           }
         }
       }
@@ -1328,7 +1343,7 @@
             playerBufferState.hasStreamStarted = true;
           }
           if (isChrome && wasVideoPlaying && !videos[0].ended && videos[0].paused && videos[0].muted) {
-            videos[0].play();
+            Promise.resolve(videos[0].play()).catch(() => {});
           }
         }
       }

@@ -64,7 +64,12 @@
       feedbackAllowlisted: (ch) => `Bloqueo pausado en ${ch}.`,
       feedbackUnallowlisted: (ch) => `Bloqueo activado en ${ch}.`,
       feedbackReloaded: 'Reproductor recargado.',
-      feedbackReloadTab: 'Recarga la pestaña de Twitch para aplicar.'
+      feedbackReloadTab: 'Recarga la pestaña de Twitch para aplicar.',
+      ariaStatsGrid: 'Estadísticas de bloqueo',
+      ariaLangSwitch: 'Idioma',
+      ariaFooterLinks: 'Enlaces del proyecto',
+      ariaLangEs: 'Español',
+      ariaLangEn: 'Inglés'
     },
     en: {
       statTabLabel: 'This tab',
@@ -95,7 +100,12 @@
       feedbackAllowlisted: (ch) => `Blocking paused on ${ch}.`,
       feedbackUnallowlisted: (ch) => `Blocking enabled on ${ch}.`,
       feedbackReloaded: 'Player reloaded.',
-      feedbackReloadTab: 'Reload the Twitch tab to apply.'
+      feedbackReloadTab: 'Reload the Twitch tab to apply.',
+      ariaStatsGrid: 'Blocking statistics',
+      ariaLangSwitch: 'Language',
+      ariaFooterLinks: 'Project links',
+      ariaLangEs: 'Spanish',
+      ariaLangEn: 'English'
     }
   };
 
@@ -130,6 +140,9 @@
   const footerReport = document.getElementById('footerReport');
   const btnLangEs = document.getElementById('btnLangEs');
   const btnLangEn = document.getElementById('btnLangEn');
+  const statsGrid = document.querySelector('.stats-grid');
+  const langSwitch = document.querySelector('.lang-switch');
+  const footerLinks = document.querySelector('.footer-links');
 
   let activeTabId = null;
   let isTwitchTab = false;
@@ -179,6 +192,14 @@
     if (currentChannel) {
       allowlistChannelDesc.textContent = strings.allowlistDesc(currentChannel);
     }
+
+    if (statsGrid) statsGrid.setAttribute('aria-label', strings.ariaStatsGrid);
+    if (langSwitch) langSwitch.setAttribute('aria-label', strings.ariaLangSwitch);
+    if (footerLinks) footerLinks.setAttribute('aria-label', strings.ariaFooterLinks);
+    btnLangEs.setAttribute('aria-label', strings.ariaLangEs);
+    btnLangEn.setAttribute('aria-label', strings.ariaLangEn);
+    btnLangEs.setAttribute('aria-pressed', String(currentLang === 'es'));
+    btnLangEn.setAttribute('aria-pressed', String(currentLang === 'en'));
 
     btnLangEs.classList.toggle('active', currentLang === 'es');
     btnLangEn.classList.toggle('active', currentLang === 'en');

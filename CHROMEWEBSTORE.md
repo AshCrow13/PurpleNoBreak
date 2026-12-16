@@ -102,7 +102,7 @@ All preferences (`enabled`, `showBanner`, `debugLogs`, `allowlist`, `language`, 
 AshCrow13
 
 **Contact Email** [REQUIRED]
-[***]
+Configured privately in the Chrome Web Store Developer Dashboard (support via https://github.com/AshCrow13/PurpleNoBreak/issues)
 
 **Support URL / Email** [RECOMMENDED]
 https://github.com/AshCrow13/PurpleNoBreak/issues

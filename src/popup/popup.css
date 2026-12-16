@@ -228,6 +228,13 @@ body {
   color: #ffffff;
 }
 
+.lang-btn:focus-visible,
+.btn-reload:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(145, 70, 255, 0.75);
+}
+
 .toggle-info {
   display: flex;
   flex-direction: column;
@@ -284,6 +291,12 @@ body {
 
 .switch input:checked + .slider::before {
   transform: translateX(16px);
+}
+
+.switch input:focus-visible + .slider {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(145, 70, 255, 0.75);
 }
 
 .actions {
