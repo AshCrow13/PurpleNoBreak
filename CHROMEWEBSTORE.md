@@ -44,7 +44,7 @@ Productivity
 Blocks video advertisements on live Twitch streams via HLS playlist interception with per-channel controls.
 
 **Primary Language** [REQUIRED]
-Spanish
+English
 
 ## Graphics & Assets
 
@@ -114,7 +114,8 @@ https://github.com/AshCrow13/PurpleNoBreak
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.3.0 | 2026-12-10 | Added Chrome/Chromium MV3 support (`src/service-worker.js`, `manifests/chrome.json`), multi-browser build pipeline (`scripts/build.js`), backup HLS validation fixes, and CWS/privacy documentation | Draft |
+| 0.3.1 | 2026-12-17 | Synchronized extension version across manifests and build artifacts (`purplenobreak-0.3.1-chrome.zip`) | Ready for packaging |
+| 0.3.0 | 2026-12-10 | Added Chrome/Chromium MV3 support (`src/service-worker.js`, `manifests/chrome.json`), multi-browser build pipeline (`scripts/build.js`), backup HLS validation fixes, and CWS/privacy documentation | Superseded |
 
 ## Review Notes
 
@@ -122,4 +123,4 @@ https://github.com/AshCrow13/PurpleNoBreak
 > `src/main-world.js` runs in `world: "MAIN"` on `*://*.twitch.tv/*` and wraps Twitch's own HLS `Blob` Web Worker to intercept `.m3u8` playlist fetches and strip/replace server-side ad segments. `eval(workerString)` inside the wrapped Worker blob only executes the original Twitch worker script fetched synchronously from the page's own `blob:` URL (`*.twitch.tv`) inside the Worker scope; no external or remotely hosted code is downloaded or executed. To test: open any live stream on `https://www.twitch.tv/` and click the PurpleNoBreak toolbar icon to verify status, per-channel allowlist toggle, ES/EN switcher, and ad-block counters.
 
 ### Known Issues / Policy Caution
-- Chrome Web Store reviewers enforce strict **Remotely Hosted Code** checks on MV3 submissions and may flag `eval(workerString)` in `src/main-world.js` during automated or manual review even though `workerString` only comes from Twitch's own `blob:` URL. Keep the reviewer note above ready when submitting, and verify `web-ext-artifacts/purplenobreak-0.3.0-chrome.zip` does not include dev/doc files.
+- Chrome Web Store reviewers enforce strict **Remotely Hosted Code** checks on MV3 submissions and may flag `eval(workerString)` in `src/main-world.js` during automated or manual review even though `workerString` only comes from Twitch's own `blob:` URL. Keep the reviewer note above ready when submitting, and verify `web-ext-artifacts/purplenobreak-0.3.1-chrome.zip` does not include dev/doc files.
